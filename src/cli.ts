@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -33,7 +34,7 @@ Inside a job (uses REXBOT_URL, REXBOT_JOB):
   rexbot done [SUMMARY] [--failed]
   rexbot post --connector C --address JSON TEXT
 
-TEXT of "-" reads stdin. State lives in $REXBOT_HOME (default ~/.rexbot).`;
+rexbot --version prints the version and commit. TEXT of "-" reads stdin. State lives in $REXBOT_HOME (default ~/.rexbot).`;
 
 class UsageError extends Error {}
 
@@ -244,6 +245,18 @@ export async function main(argv: string[]): Promise<number> {
       if (Number.isNaN(until.getTime())) throw new UsageError("pause length is too long; use `rexbot disable` instead");
       writeFileSync(pauseFile(dir), `${until.toISOString()}\n`);
       console.log(`${name} paused until ${until.toLocaleString()}`);
+      return 0;
+    }
+    case "version":
+    case "--version":
+    case "-v": {
+      const root = join(import.meta.dirname, "..");
+      const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
+      let commit = "";
+      try {
+        commit = execFileSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      } catch {} // not a git checkout (e.g. an npm install): version alone
+      console.log(`rexbot ${version}${commit ? ` (${commit})` : ""}`);
       return 0;
     }
     case undefined:
