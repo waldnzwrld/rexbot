@@ -379,6 +379,17 @@ test("a record inside the scheduler's catch-up window is never pruned", async ()
   assert.ok(!hub.store.jobs.has(job.id), "past the catch-up window it goes");
 });
 
+test("a finished job a follow-up still inherits from is not pruned", async () => {
+  const { hub } = makeHub({ alice: { cleanupDays: 0.0001 } });
+  const job = (await hub.handle(msg("@alice go")))!;
+  await hub.finish(job, "done", "ok");
+  await hub.cleanWorktrees(Date.now() + 10_000);
+  const child = (await hub.handle(msg("and more")))!;
+  assert.equal(child.parent, job.id);
+  await hub.cleanWorktrees(Date.now() + 6 * 3600_000);
+  assert.ok(hub.store.jobs.has(job.id), "the parent stays while its child exists");
+});
+
 test("a record whose worktree removal failed stays, so the next sweep retries", async () => {
   const repo = mkdtempSync(join(tmpdir(), "rexbot-repo-"));
   const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "pipe" });
