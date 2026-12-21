@@ -253,9 +253,12 @@ export async function main(argv: string[]): Promise<number> {
       const root = join(import.meta.dirname, "..");
       const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
       let commit = "";
-      try {
-        commit = execFileSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-      } catch {} // not a git checkout (e.g. an npm install): version alone
+      // only rexbot's own checkout: under node_modules git would find the enclosing repo
+      if (existsSync(join(root, ".git"))) {
+        try {
+          commit = execFileSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+        } catch {}
+      }
       console.log(`rexbot ${version}${commit ? ` (${commit})` : ""}`);
       return 0;
     }

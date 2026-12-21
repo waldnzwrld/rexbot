@@ -41,6 +41,37 @@ that report status through OSC 7501 (blocked, done, error) are tracked too: a bl
 > and choose "Yes, I trust this folder". Until then each job stops at that menu with "Needs you";
 > step in at its Rex window (`rexbot open <job>`) to answer.
 
+## Commands
+
+`TEXT` of `-` reads stdin. State lives in `$REXBOT_HOME` (default `~/.rexbot`).
+
+| Command | What it does |
+| --- | --- |
+| `rexbot init` | Create `~/.rexbot`: `config.json`, `admin.token`, `bots/` |
+| `rexbot serve` | Run the daemon (default `127.0.0.1:7717`) |
+| `rexbot bot new NAME [--preset claude\|codex] [--repo DIR] [--purpose TEXT] [-- COMMAND...]` | Create a bot |
+| `rexbot bot ls` | List bots and whether each is on, paused or disabled |
+| `rexbot pause BOT WEEKS [DAYS [HOURS [MINUTES]]]` | Pause a bot for a while, e.g. `pause pr-review 0 1 5 0` (29 hours) |
+| `rexbot disable BOT` | Turn a bot off until enabled |
+| `rexbot enable BOT` | End a pause or a disable |
+| `rexbot skill setup\|status\|remove [--force]` | Install, inspect or remove the `rexbot` skill for Claude Code, Codex, opencode and pi |
+| `rexbot skill show` | Print the guide that skill gives agents |
+| `rexbot send BOT TEXT [--wait]` | Give a bot a task; `--wait` blocks until it finishes |
+| `rexbot jobs [--all]` | Running jobs; `--all` includes finished ones |
+| `rexbot job ID` | One job's details |
+| `rexbot open ID [--client C]` | Show the job's window in Rex |
+| `rexbot cancel ID` | Stop a job |
+| `rexbot --version` (`version`, `-v`) | Print the version and commit |
+
+Inside a job (uses `REXBOT_URL`, `REXBOT_JOB`):
+
+| Command | What it does |
+| --- | --- |
+| `rexbot reply TEXT` | Post to the job's thread |
+| `rexbot ask QUESTION [--option X]...` | Ask the thread and block until answered; prints the answer |
+| `rexbot done [SUMMARY] [--failed]` | Finish the job |
+| `rexbot post --connector C --address JSON TEXT` | Post outside the job's thread (connector must be in the bot's `postTo`) |
+
 ## Bots
 
 `~/.rexbot/bots/<name>/`:
