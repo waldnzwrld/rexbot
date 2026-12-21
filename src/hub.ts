@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { agentArgv, composePrompt } from "./agent.ts";
-import type { Automation, BotConfig } from "./config.ts";
+import { type Automation, type BotConfig, pausedUntil } from "./config.ts";
 import { type Cron, cronMatches, parseCron } from "./cron.ts";
 import { ACTIVE, FINISHED, type Job, type JobState, JobStore } from "./jobs.ts";
 import type { Rex, RexBlockEvent, RexEventStream, RexProcess } from "./rex.ts";
@@ -77,6 +77,10 @@ export class Hub {
       this.log(`no bot for message on ${msg.connector} (thread ${msg.thread})`);
       return;
     }
+    if (pausedUntil(bot.dir) !== undefined) {
+      this.log(`bot ${bot.name} is paused; ignored message on ${msg.connector} (thread ${msg.thread})`);
+      return;
+    }
     if (!this.authorized(bot, msg)) {
       this.log(`refused ${msg.connector}:${msg.user.id} for bot ${bot.name}`);
       const key = `${bot.name}/${msg.connector}:${msg.user.id}`;
@@ -117,7 +121,7 @@ export class Hub {
     return allow.some((a) => a === "*" || a === `${msg.connector}:*` || a === `${msg.connector}:${msg.user.id}`);
   }
 
-  async followUp(job: Job, msg: Inbound): Promise<Job> {
+  async followUp(job: Job, msg: Inbound): Promise<Job | undefined> {
     if (job.ask && job.ask.answer === undefined) {
       job.ask.answer = msg.text;
       job.state = "running";
@@ -139,6 +143,12 @@ export class Hub {
     // Another follow-up may have started a child job during the await; send this one there instead.
     const newer = this.store.forThread(msg.connector, msg.thread);
     if (newer && newer !== job) return this.followUp(newer, msg);
+    const bot = this.bots.get(job.bot);
+    // A finished job's agent may still sit at its prompt; a paused bot must not wake it. Running jobs keep taking input.
+    if (bot && pausedUntil(bot.dir) !== undefined && (FINISHED.has(job.state) || !(job.rex && proc?.alive))) {
+      this.log(`bot ${bot.name} is paused; no follow-up for ${job.id}`);
+      return undefined;
+    }
     if (job.rex && proc?.alive) {
       await this.o.rex.send(job.rex.session, job.rex.block, msg.text);
       if (job.state !== "running") this.lastBlocked.delete(job.id);
@@ -166,7 +176,7 @@ export class Hub {
     for (const job of this.store.list()) {
       if (job.state !== "queued") continue;
       const bot = this.bots.get(job.bot);
-      if (!bot) continue;
+      if (!bot || pausedUntil(bot.dir) !== undefined) continue; // reconcile's sweep pumps again once the pause ends
       const active = this.store.list().filter((j) => j.bot === bot.name && ACTIVE.has(j.state)).length;
       if (active >= bot.maxConcurrent) continue;
       job.state = "running";
@@ -475,6 +485,7 @@ export class Hub {
       for (let t = now.getTime() - (now.getTime() % 60_000); t > since.getTime(); t -= 60_000) {
         const at = new Date(t);
         if (!cronMatches(cron, at)) continue;
+        if (pausedUntil(bot.dir, t) !== undefined) break;
         if (!ran.has(slotThread(bot, automation, at))) void this.runAutomation(bot, automation, at).catch((e) => this.log(`automation ${automation.name}:`, e));
         break;
       }

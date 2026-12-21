@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { pausedUntil } from "./config.ts";
 import type { Hub } from "./hub.ts";
-import { FINISHED } from "./jobs.ts";
+import { ACTIVE, FINISHED } from "./jobs.ts";
 import type { HttpHandler, HttpRequest, HttpResponse, Json } from "./types.ts";
 
 const MAX_BODY = 1024 * 1024;
@@ -108,6 +109,8 @@ export function createApi(hub: Hub, adminToken: string, hooks: Map<string, HttpH
       const b = jsonBody(req);
       if (typeof b.bot !== "string" || typeof b.text !== "string" || !b.text) return { status: 400, body: { error: "bot and text required" } };
       if (!hub.bots.has(b.bot)) return { status: 404, body: { error: `no bot "${b.bot}"` } };
+      const live = typeof b.thread === "string" ? hub.store.forThread("cli", b.thread) : undefined;
+      if (!(live && ACTIVE.has(live.state)) && pausedUntil(hub.bots.get(b.bot)!.dir) !== undefined) return { status: 409, body: { error: `bot ${b.bot} is paused or disabled; \`rexbot enable ${b.bot}\` turns it back on` } };
       const created = await hub.handle({
         connector: "cli",
         bot: b.bot,

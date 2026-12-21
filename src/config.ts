@@ -98,6 +98,24 @@ export function loadConfig(home = homeDir()): Config {
 
 export const BOT_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
+/** `bots/<name>/paused` holds an ISO end time, or nothing when the bot is disabled until enabled. */
+export const pauseFile = (botDir: string) => join(botDir, "paused");
+
+/** When the bot's pause ends (Infinity: disabled), or undefined when it is active. Read per call so `rexbot pause` needs no daemon restart. */
+export function pausedUntil(botDir: string, now = Date.now()): number | undefined {
+  const file = pauseFile(botDir);
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8").trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined; // also when `rexbot enable` removes it mid-read
+    throw e;
+  }
+  const until = text ? Date.parse(text) : Infinity;
+  if (Number.isNaN(until)) return Infinity; // a hand-edited file that does not parse keeps the bot off rather than on
+  return until > now ? until : undefined;
+}
+
 export function loadBots(home = homeDir()): BotConfig[] {
   const dir = join(home, "bots");
   if (!existsSync(dir)) return [];

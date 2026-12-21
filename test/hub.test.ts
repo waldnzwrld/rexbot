@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,6 +19,49 @@ test("routes by mention, label, explicit bot and connector default; ignores the 
   const { hub: noDefault } = makeHub({ alice: {} });
   assert.equal(noDefault.resolveBot(msg("@alicea nothing")), undefined);
   assert.equal(await noDefault.handle(msg("no bot here")), undefined);
+});
+
+test("a paused or disabled bot starts no jobs, follow-ups or automations until enabled or the pause ends", async () => {
+  const { hub, home, rex } = makeHub({ alice: { automations: [{ name: "d", schedule: "* * * * *", prompt: "p" }] } });
+  const file = join(home, "bots", "alice", "paused");
+  const first = (await hub.handle(msg("@alice one", { thread: "a" })))!;
+  await rex.exit(first.rex!.block, 0);
+  writeFileSync(file, "");
+  assert.equal(await hub.handle(msg("@alice two", { thread: "b" })), undefined, "disabled: no new job");
+  assert.equal(await hub.handle(msg("@alice again", { thread: "a" })), undefined, "disabled: no follow-up child");
+  const now = new Date();
+  hub.runDue(new Date(now.getTime() - 120_000), now);
+  assert.equal(hub.store.list().length, 1, "disabled: no automation");
+  writeFileSync(file, new Date(Date.now() + 3600_000).toISOString());
+  assert.equal(await hub.handle(msg("@alice two", { thread: "b" })), undefined, "paused: no new job");
+  writeFileSync(file, new Date(Date.now() - 1000).toISOString());
+  assert.ok(await hub.handle(msg("@alice two", { thread: "b" })), "an ended pause lets jobs start");
+});
+
+test("a paused bot does not wake a finished job whose window is still open", async () => {
+  const { hub, home, rex } = makeHub({ alice: {} });
+  const first = (await hub.handle(msg("@alice one", { thread: "a" })))!;
+  await rex.status(first.rex!.block, "done", "ok");
+  assert.equal(first.state, "done");
+  writeFileSync(join(home, "bots", "alice", "paused"), "");
+  assert.equal(await hub.handle(msg("@alice again", { thread: "a" })), undefined, "paused: message not taken");
+  assert.equal(rex.sent.length, 0, "paused: nothing typed into the idle agent");
+  assert.equal(first.state, "done");
+});
+
+test("a queued job of a paused bot waits until the bot is enabled", async () => {
+  const { hub, home, rex } = makeHub({ alice: { maxConcurrent: 1 } });
+  const file = join(home, "bots", "alice", "paused");
+  const running = (await hub.handle(msg("@alice one", { thread: "a" })))!;
+  const queued = (await hub.handle(msg("@alice two", { thread: "b" })))!;
+  assert.equal(queued.state, "queued");
+  writeFileSync(file, "");
+  await rex.exit(running.rex!.block, 0);
+  await hub.pump();
+  assert.equal(queued.state, "queued", "paused: a freed slot does not start the queued job");
+  rmSync(file);
+  await hub.pump();
+  assert.equal(queued.state, "running", "enabled: the queued job starts");
 });
 
 test("refuses unlisted users once with the identity to add, and admits allowed ones", async () => {
