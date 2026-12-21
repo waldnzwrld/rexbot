@@ -319,26 +319,30 @@ test("repo bots run each job in its own git worktree", async () => {
 
   await hub.cleanWorktrees(later);
   assert.deepEqual(rex.closed, ["w1"], "the idle agent's window is closed after cleanupDays");
-  assert.equal(new JobStore(hub.o.home).jobs.get(job.id)?.rex, undefined, "the close survives a restart");
   assert.ok(!existsSync(job.workdir!), "old finished worktree removed");
-  const next = (await hub.handle(msg("again")))!;
-  assert.equal(next.workdir, job.workdir);
-  assert.ok(existsSync(join(job.workdir!, "README.md")), "follow-up restores it from the branch");
+  // The prune only takes records the same sweep has already closed and stripped of a worktree.
+  assert.ok(!hub.store.jobs.has(job.id) && !existsSync(join(hub.o.home, "jobs", job.id)), "the closed job's record and folder are gone");
+  // A thread's job is also how a bare reply finds its bot, so this one has to name it again.
+  const next = (await hub.handle(msg("@alice again")))!;
+  // Nothing is left in that thread to continue, so this is a fresh job on a fresh branch, not a restored one.
+  assert.notEqual(next.branch, job.branch);
+  assert.notEqual(next.workdir, job.workdir);
+  assert.ok(existsSync(join(next.workdir!, "README.md")));
 
   await rex.exit(next.rex!.block, 0);
   // A removal still in flight must finish before a follow-up decides whether to restore.
-  git("worktree", "remove", "--force", job.workdir!);
-  git("worktree", "add", job.workdir!, job.branch!);
+  git("worktree", "remove", "--force", next.workdir!);
+  git("worktree", "add", next.workdir!, next.branch!);
   const gate = Promise.withResolvers<void>();
   let removed = false;
-  hub.removing.set(job.workdir!, gate.promise.then(() => {
-    git("worktree", "remove", "--force", job.workdir!);
+  hub.removing.set(next.workdir!, gate.promise.then(() => {
+    git("worktree", "remove", "--force", next.workdir!);
     removed = true;
   }));
   let restoredAtStart = false;
   const newWindow = rex.newWindow.bind(rex);
   rex.newWindow = async (o) => {
-    restoredAtStart = removed && existsSync(join(job.workdir!, "README.md"));
+    restoredAtStart = removed && existsSync(join(next.workdir!, "README.md"));
     return newWindow(o);
   };
   const pending = hub.handle(msg("once more"));
@@ -346,6 +350,65 @@ test("repo bots run each job in its own git worktree", async () => {
   gate.resolve();
   await pending;
   assert.ok(restoredAtStart, "follow-up waits for the removal, then restores the worktree");
+});
+
+test("the cleanup sweep keeps a record while its window is open, and prunes it once closed", async () => {
+  const { hub, rex } = makeHub({ alice: { cleanupDays: 1 } });
+  const job = (await hub.handle(msg("@alice go")))!;
+  await hub.finish(job, "done", "ok");
+  const later = Date.now() + 2 * 24 * 3600_000;
+  const close = rex.closeWindow;
+  rex.closeWindow = async () => {
+    throw new Error("rex: connection refused");
+  };
+  await hub.cleanWorktrees(later);
+  assert.ok(hub.store.jobs.has(job.id) && existsSync(join(hub.o.home, "jobs", job.id)), "a job with an open window keeps its record");
+  rex.closeWindow = close;
+  await hub.cleanWorktrees(later);
+  assert.ok(!hub.store.jobs.has(job.id) && !existsSync(join(hub.o.home, "jobs", job.id)), "once closed, the record is pruned");
+});
+
+test("a record inside the scheduler's catch-up window is never pruned", async () => {
+  // The record is also how the scheduler knows an automation slot already ran, so a short cleanupDays cannot reach it.
+  const { hub } = makeHub({ alice: { cleanupDays: 0.0001 } });
+  const job = (await hub.handle(msg("@alice go")))!;
+  await hub.finish(job, "done", "ok");
+  await hub.cleanWorktrees(Date.now() + 10_000);
+  assert.ok(hub.store.jobs.has(job.id), "expired, but still inside the catch-up window");
+  await hub.cleanWorktrees(Date.now() + 6 * 3600_000);
+  assert.ok(!hub.store.jobs.has(job.id), "past the catch-up window it goes");
+});
+
+test("a finished job a follow-up still inherits from is not pruned", async () => {
+  const { hub } = makeHub({ alice: { cleanupDays: 0.0001 } });
+  const job = (await hub.handle(msg("@alice go")))!;
+  await hub.finish(job, "done", "ok");
+  await hub.cleanWorktrees(Date.now() + 10_000);
+  const child = (await hub.handle(msg("and more")))!;
+  assert.equal(child.parent, job.id);
+  await hub.cleanWorktrees(Date.now() + 6 * 3600_000);
+  assert.ok(hub.store.jobs.has(job.id), "the parent stays while its child exists");
+});
+
+test("a record whose worktree removal failed stays, so the next sweep retries", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "rexbot-repo-"));
+  const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { stdio: "pipe" });
+  git("init", "-q");
+  writeFileSync(join(repo, "README.md"), "hi");
+  git("add", ".");
+  git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+  const { hub } = makeHub({ alice: { repo, cleanupDays: 1 } });
+  const job = (await hub.handle(msg("@alice go")))!;
+  // `git worktree remove` without --force refuses a dirty worktree, and the record is the only pointer to it.
+  writeFileSync(join(job.workdir!, "wip.txt"), "x");
+  await hub.finish(job, "done", "ok");
+  const later = Date.now() + 2 * 24 * 3600_000;
+  await hub.cleanWorktrees(later);
+  assert.ok(existsSync(job.workdir!), "the dirty worktree is a person's to look at");
+  assert.ok(hub.store.jobs.has(job.id), "so its record stays, and the sweep retries next time");
+  git("worktree", "remove", "--force", job.workdir!);
+  await hub.cleanWorktrees(later);
+  assert.ok(!hub.store.jobs.has(job.id), "once the worktree is gone, so is the record");
 });
 
 test("reconcile settles a job whose exit event was missed", async () => {
@@ -512,9 +575,13 @@ test("loadBots rejects agent commands the `env` prefix would misread", () => {
   }
 });
 
-test("loadBots rejects allow/postTo that are not lists and a bad cleanupDays", () => {
+test("loadBots rejects bad lists, cleanupDays and maxConcurrent, and keeps a good agent.args", () => {
   assert.throws(() => loadBots(tempHome({ alice: { allow: "github:*" } })), /"allow" must be a list/);
   assert.throws(() => loadBots(tempHome({ alice: { postTo: "slack-ops" } })), /"postTo" must be a list/);
+  assert.throws(() => loadBots(tempHome({ alice: { agent: { command: ["agent", "{prompt}"], args: "--model opus" } } })), /"agent\.args" must be a list/);
   assert.throws(() => loadBots(tempHome({ alice: { cleanupDays: 0 } })), /cleanupDays/);
+  assert.throws(() => loadBots(tempHome({ alice: { maxConcurrent: 0 } })), /maxConcurrent/);
+  assert.throws(() => loadBots(tempHome({ alice: { maxConcurrent: 1.5 } })), /maxConcurrent/);
   assert.equal(loadBots(tempHome())[0].cleanupDays, 7);
+  assert.deepEqual(loadBots(tempHome({ alice: { agent: { command: ["agent", "{prompt}"], args: ["--model", "x"] } } }))[0].agent.args, ["--model", "x"]);
 });

@@ -138,13 +138,16 @@ export function loadBot(dir: string): BotConfig {
     throw new Error(`bot ${name}: agent command program "${agent.command[0]}" must not start with "-" or contain "="`);
   }
   // A string here would be spread into characters, and "*" would admit everyone.
-  const strings = (key: string): string[] => {
-    const v = raw[key] ?? [];
+  const strings = (key: string, value: unknown = raw[key]): string[] => {
+    const v = value ?? [];
     if (!Array.isArray(v) || v.some((s) => typeof s !== "string")) throw new Error(`bot ${name}: "${key}" must be a list of strings`);
     return v;
   };
+  if (agent.args !== undefined) agent.args = strings("agent.args", agent.args);
   const cleanupDays = raw.cleanupDays ?? 7;
   if (typeof cleanupDays !== "number" || !(cleanupDays > 0)) throw new Error(`bot ${name}: "cleanupDays" must be a positive number`);
+  const maxConcurrent = raw.maxConcurrent ?? 2;
+  if (typeof maxConcurrent !== "number" || !Number.isInteger(maxConcurrent) || maxConcurrent < 1) throw new Error(`bot ${name}: "maxConcurrent" must be a positive whole number`);
   const automations = (raw.automations ?? []) as Automation[];
   for (const a of automations) {
     if (!a.name || !a.schedule || !a.prompt) throw new Error(`bot ${name}: automation needs name, schedule, prompt`);
@@ -157,7 +160,7 @@ export function loadBot(dir: string): BotConfig {
     workdir: typeof raw.workdir === "string" ? resolve(dir, expandHome(raw.workdir)) : undefined,
     allow: strings("allow"),
     postTo: strings("postTo"),
-    maxConcurrent: typeof raw.maxConcurrent === "number" ? raw.maxConcurrent : 2,
+    maxConcurrent,
     cleanupDays,
     automations,
   };
