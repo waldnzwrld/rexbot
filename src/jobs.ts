@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Address, User } from "./types.ts";
 
@@ -47,7 +47,10 @@ export class JobStore {
 
   create(fields: Pick<Job, "bot" | "source" | "prompt" | "parent" | "workdir" | "branch">): Job {
     const now = new Date().toISOString();
-    const id = `${now.slice(0, 10).replaceAll("-", "")}-${randomBytes(3).toString("hex")}`;
+    // A repeated id would inherit an earlier job's folder and overwrite its token and record.
+    let id: string;
+    do id = `${now.slice(0, 10).replaceAll("-", "")}-${randomBytes(3).toString("hex")}`;
+    while (existsSync(this.jobDir(id)));
     const job: Job = { id, state: "queued", createdAt: now, updatedAt: now, events: [], ...fields };
     mkdirSync(this.jobDir(id), { recursive: true });
     writeFileSync(join(this.jobDir(id), "token"), randomBytes(24).toString("hex"), { mode: 0o600 });
@@ -62,6 +65,12 @@ export class JobStore {
 
   token(id: string): string {
     return readFileSync(join(this.jobDir(id), "token"), "utf8");
+  }
+
+  /** Forget a job and delete its folder. Only for one the sweep has already stripped of everything live. */
+  remove(id: string): void {
+    this.jobs.delete(id);
+    rmSync(this.jobDir(id), { recursive: true, force: true });
   }
 
   event(job: Job, kind: JobEvent["kind"], text: string): void {

@@ -35,7 +35,7 @@ real terminal in a Rex session, so you can step in at any point from any Rex cli
 | Connector | A named instance of a connector type in `config.json`. Emits inbound messages, posts replies. |
 | Message | Normalized inbound request: connector, user, text, thread key, reply address, optional bot/labels. |
 | Job | One unit of work for one bot, started by a message or automation. Runs in one Rex window. |
-| Thread | Connector-scoped conversation key. Later messages in a thread go to the thread's latest job. |
+| Thread | Connector-scoped conversation key. Later messages in a thread go to the thread's latest job, as long as that job's record lives (see `cleanupDays`). |
 | Automation | A cron schedule in `bot.json` that starts a job and reports to a connector address. A slot missed in the last 5 hours (daemon down, machine asleep) runs once when the daemon next ticks; the daemon records its last tick in `last-tick` in the rexbot home, and a first start with no record looks back the full 5 hours. |
 
 ## Layout
@@ -97,12 +97,17 @@ every bot).
   runs behind `env K=V`). Placeholders: `{prompt}`, `{promptFile}`, `{workdir}`,
   `{jobId}`, `{bot}`.
 - `repo`: each job gets `git worktree add -b rexbot/<bot>/<job>`. Worktrees whose jobs all
-  finished over `cleanupDays` (default 7) days ago are removed (only if clean, checked hourly); the branch stays, and a follow-up
-  restores the worktree from it. Without `repo`, jobs run
+  finished over `cleanupDays` (default 7) days ago are removed (only if clean, checked hourly); the branch stays in the repo,
+  and a follow-up typed before that job's record is pruned restores the worktree from it. Without `repo`, jobs run
   in `workdir` (default: the bot folder).
 - `cleanupDays`: after this many days without activity (counted from the job finishing, or from the
   last status change a person's work in its window causes) a finished job's Rex window is closed (an
-  interactive agent waits at its prompt for follow-ups until then), and its worktree removed.
+  interactive agent waits at its prompt for follow-ups until then), its worktree removed, and its
+  `jobs/<id>` folder deleted — never inside the 5-hour catch-up window (see Automation), and only
+  once the worktree is really gone (a dirty one is left for a person, which keeps its record). The
+  thread forgets the job with it: a later reply there is routed like any other message — the bot must
+  be named, unless the connector has a default — and starts a fresh job on a fresh branch, not a
+  follow-up.
 - `allow` and `postTo` must be lists of strings.
 - Schedules are 5-field cron (`* , - /`), local time.
 
