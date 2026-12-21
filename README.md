@@ -73,6 +73,15 @@ connector is trusted (CLI, schedules, token-checked webhooks, `"trusted": true`)
 (posting outside the job's own thread) only reaches connectors in the bot's `postTo`. The `claude`
 preset adds `--allowedTools=Bash(rexbot:*)` so callbacks never stop at a permission prompt.
 
+`rexbot pause <bot> WEEKS [DAYS [HOURS [MINUTES]]]` (e.g. `rexbot pause pr-review 0 1 5 0` for 29 hours),
+`rexbot disable <bot>` and `rexbot enable <bot>` turn a bot off and on without restarting the daemon.
+While off, it starts no jobs, follow-up jobs or automations; running jobs keep going. `rexbot bot ls`
+shows the state.
+
+`rexbot skill setup` installs a small `rexbot` skill into Claude Code (`$CLAUDE_CONFIG_DIR`, default `~/.claude`)
+and `~/.agents/skills` (Codex, opencode, pi) so a coding agent can manage bots for you; it loads its instructions from
+`rexbot skill show`, so they follow the installed version. `rexbot skill status|remove` inspect or undo it.
+
 ## Connectors
 
 `~/.rexbot/config.json`; `env:NAME` and `file:PATH` values are resolved at load.

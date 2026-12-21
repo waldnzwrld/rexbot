@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
-import { BOT_NAME, expandHome, homeDir, loadBots, loadConfig, loopbackUrl } from "./config.ts";
+import { BOT_NAME, expandHome, homeDir, loadBots, loadConfig, loopbackUrl, pauseFile, pausedUntil } from "./config.ts";
 import type { Job } from "./jobs.ts";
 import { FINISHED } from "./jobs.ts";
 import { RexCli } from "./rex.ts";
 import { adminToken, serve } from "./server.ts";
+import { skill } from "./skill.ts";
 
 const USAGE = `rexbot — Rex bots driven from Slack, GitHub, Linear, webhooks and more
 
@@ -15,6 +16,11 @@ Operator:
   rexbot serve
   rexbot bot new NAME [--preset claude|codex] [--repo DIR] [--purpose TEXT] [-- COMMAND...]
   rexbot bot ls
+  rexbot pause BOT WEEKS [DAYS [HOURS [MINUTES]]]   e.g. pause pr-review 0 1 5 0 (29 hours)
+  rexbot disable BOT
+  rexbot enable BOT                                 ends a pause or a disable
+  rexbot skill setup|status|remove [--force]       teach Claude Code, Codex, opencode, pi to use rexbot
+  rexbot skill show                                 the guide that skill gives agents
   rexbot send BOT TEXT [--wait]
   rexbot jobs [--all]
   rexbot job ID
@@ -122,7 +128,9 @@ export async function main(argv: string[]): Promise<number> {
       if (sub === "ls") {
         for (const b of loadBots(home)) {
           const agent = b.agent.command ? b.agent.command.join(" ") : b.agent.preset;
-          console.log(`${b.name}  agent=${agent}${b.repo ? `  repo=${b.repo}` : ""}  automations=${b.automations.length}`);
+          const until = pausedUntil(b.dir);
+          const state = until === undefined ? "" : until === Infinity ? "  disabled" : `  paused until ${new Date(until).toLocaleString()}`;
+          console.log(`${b.name}  agent=${agent}${b.repo ? `  repo=${b.repo}` : ""}  automations=${b.automations.length}${state}`);
         }
         return 0;
       }
@@ -204,6 +212,37 @@ export async function main(argv: string[]): Promise<number> {
       const { values, positionals } = parse({ connector: { type: "string" }, address: { type: "string" } });
       if (!values.connector || !values.address) throw new UsageError("post --connector C --address JSON TEXT");
       await jobClient(home)("POST", "/post", { connector: values.connector, address: JSON.parse(values.address), text: text(positionals, "TEXT") });
+      return 0;
+    }
+    case "skill": {
+      const { values, positionals } = parse({ force: { type: "boolean" } });
+      const code = skill(positionals[0], values.force === true);
+      if (code < 0) throw new UsageError("skill setup | status | remove | show");
+      return code;
+    }
+    case "pause":
+    case "disable":
+    case "enable": {
+      const [name, ...nums] = rest;
+      const dir = join(home, "bots", name ?? "");
+      if (!name || !BOT_NAME.test(name) || !existsSync(join(dir, "bot.json"))) throw new UsageError(`no bot named "${name ?? ""}"`);
+      if (cmd === "enable") {
+        rmSync(pauseFile(dir), { force: true });
+        console.log(`${name} enabled`);
+        return 0;
+      }
+      if (cmd === "disable") {
+        writeFileSync(pauseFile(dir), "");
+        console.log(`${name} disabled until \`rexbot enable ${name}\``);
+        return 0;
+      }
+      const units = [7 * 24 * 60, 24 * 60, 60, 1]; // minutes per week, day, hour, minute
+      if (!nums.length || nums.length > 4 || nums.some((n) => !/^\d+$/.test(n))) throw new UsageError("pause BOT WEEKS [DAYS [HOURS [MINUTES]]] (whole numbers)");
+      const minutes = nums.reduce((sum, n, i) => sum + Number(n) * units[i], 0);
+      if (!minutes) throw new UsageError("pause length must be more than 0");
+      const until = new Date(Date.now() + minutes * 60_000);
+      writeFileSync(pauseFile(dir), `${until.toISOString()}\n`);
+      console.log(`${name} paused until ${until.toLocaleString()}`);
       return 0;
     }
     case undefined:
