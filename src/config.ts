@@ -104,8 +104,13 @@ export const pauseFile = (botDir: string) => join(botDir, "paused");
 /** When the bot's pause ends (Infinity: disabled), or undefined when it is active. Read per call so `rexbot pause` needs no daemon restart. */
 export function pausedUntil(botDir: string, now = Date.now()): number | undefined {
   const file = pauseFile(botDir);
-  if (!existsSync(file)) return undefined;
-  const text = readFileSync(file, "utf8").trim();
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8").trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined; // also when `rexbot enable` removes it mid-read
+    throw e;
+  }
   const until = text ? Date.parse(text) : Infinity;
   if (Number.isNaN(until)) return Infinity; // a hand-edited file that does not parse keeps the bot off rather than on
   return until > now ? until : undefined;

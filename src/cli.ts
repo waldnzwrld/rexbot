@@ -241,6 +241,7 @@ export async function main(argv: string[]): Promise<number> {
       const minutes = nums.reduce((sum, n, i) => sum + Number(n) * units[i], 0);
       if (!minutes) throw new UsageError("pause length must be more than 0");
       const until = new Date(Date.now() + minutes * 60_000);
+      if (Number.isNaN(until.getTime())) throw new UsageError("pause length is too long; use `rexbot disable` instead");
       writeFileSync(pauseFile(dir), `${until.toISOString()}\n`);
       console.log(`${name} paused until ${until.toLocaleString()}`);
       return 0;

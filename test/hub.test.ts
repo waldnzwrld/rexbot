@@ -28,7 +28,7 @@ test("a paused or disabled bot starts no jobs, follow-ups or automations until e
   await rex.exit(first.rex!.block, 0);
   writeFileSync(file, "");
   assert.equal(await hub.handle(msg("@alice two", { thread: "b" })), undefined, "disabled: no new job");
-  assert.equal(await hub.handle(msg("@alice again", { thread: "a" })), first, "disabled: no follow-up child");
+  assert.equal(await hub.handle(msg("@alice again", { thread: "a" })), undefined, "disabled: no follow-up child");
   const now = new Date();
   hub.runDue(new Date(now.getTime() - 120_000), now);
   assert.equal(hub.store.list().length, 1, "disabled: no automation");
@@ -44,7 +44,7 @@ test("a paused bot does not wake a finished job whose window is still open", asy
   await rex.status(first.rex!.block, "done", "ok");
   assert.equal(first.state, "done");
   writeFileSync(join(home, "bots", "alice", "paused"), "");
-  assert.equal(await hub.handle(msg("@alice again", { thread: "a" })), first);
+  assert.equal(await hub.handle(msg("@alice again", { thread: "a" })), undefined, "paused: message not taken");
   assert.equal(rex.sent.length, 0, "paused: nothing typed into the idle agent");
   assert.equal(first.state, "done");
 });

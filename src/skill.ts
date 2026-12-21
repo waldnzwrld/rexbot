@@ -46,7 +46,13 @@ const targets = (): string[] => {
   return existsSync(claude) ? [join(claude, "skills", "rexbot"), shared] : [shared];
 };
 
-const ours = (dir: string) => readFileSync(join(dir, "SKILL.md"), "utf8").includes(MARKER);
+const ours = (dir: string) => {
+  try {
+    return readFileSync(join(dir, "SKILL.md"), "utf8").includes(MARKER);
+  } catch {
+    return false; // a folder or unreadable SKILL.md is not ours: left alone without --force
+  }
+};
 
 export function skill(sub: string | undefined, force: boolean): number {
   if (sub === "show") {

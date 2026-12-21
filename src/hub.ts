@@ -121,7 +121,7 @@ export class Hub {
     return allow.some((a) => a === "*" || a === `${msg.connector}:*` || a === `${msg.connector}:${msg.user.id}`);
   }
 
-  async followUp(job: Job, msg: Inbound): Promise<Job> {
+  async followUp(job: Job, msg: Inbound): Promise<Job | undefined> {
     if (job.ask && job.ask.answer === undefined) {
       job.ask.answer = msg.text;
       job.state = "running";
@@ -147,7 +147,7 @@ export class Hub {
     // A finished job's agent may still sit at its prompt; a paused bot must not wake it. Running jobs keep taking input.
     if (bot && pausedUntil(bot.dir) !== undefined && (FINISHED.has(job.state) || !(job.rex && proc?.alive))) {
       this.log(`bot ${bot.name} is paused; no follow-up for ${job.id}`);
-      return job;
+      return undefined;
     }
     if (job.rex && proc?.alive) {
       await this.o.rex.send(job.rex.session, job.rex.block, msg.text);
