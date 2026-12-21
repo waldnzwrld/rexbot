@@ -69,8 +69,8 @@ export class JobStore {
 
   /** Forget a job and delete its folder. Only for one the sweep has already stripped of everything live. */
   remove(id: string): void {
-    this.jobs.delete(id);
     rmSync(this.jobDir(id), { recursive: true, force: true });
+    this.jobs.delete(id);
   }
 
   event(job: Job, kind: JobEvent["kind"], text: string): void {

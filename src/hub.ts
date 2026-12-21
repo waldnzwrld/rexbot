@@ -480,6 +480,7 @@ export class Hub {
     // (the next sweep retries, and a person can see why), and the scheduler's memory that a slot already ran.
     for (const j of this.store.list()) {
       if (!expired(j) || j.rex || (j.branch && j.workdir && existsSync(j.workdir))) continue;
+      if (this.store.list().some((k) => k.parent === j.id)) continue; // a child still reads its history
       if (now - Date.parse(j.events.findLast((e) => e.kind === "finished")?.at ?? j.updatedAt) < CATCH_UP_MS) continue;
       this.store.remove(j.id);
     }
