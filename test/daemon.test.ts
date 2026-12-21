@@ -148,6 +148,26 @@ test("operator CLI: send --wait, jobs, job, cancel, open; admin auth enforced", 
   assert.equal((await s.cli(["send", "nobody", "x"])).code, 1);
 });
 
+test("a paused bot still steers a live job through POST /api/messages, and refuses anything else", async (t) => {
+  const s = await daemon();
+  t.after(() => s.close());
+
+  // The exemption matches `cli` threads only (src/http.ts), which is the thread a job started without one gets.
+  const started = await s.api("/api/messages", { method: "POST", body: JSON.stringify({ bot: "alice", text: "work" }) });
+  assert.equal(started.status, 200);
+  const job = s.d.hub.store.jobs.get(((await started.json()) as Job).id)!;
+  assert.equal(job.state, "running");
+  writeFileSync(join(s.home, "bots", "alice", "paused"), "");
+
+  // The route is the only way to type into a job from outside, so a paused bot must not refuse its own live job.
+  const steered = await s.api("/api/messages", { method: "POST", body: JSON.stringify({ bot: "alice", text: "steer now", thread: job.source.thread }) });
+  assert.equal(steered.status, 200, await steered.text());
+  assert.equal(s.rex.sent.at(-1)?.text, "steer now", "the text reached the running agent's window");
+
+  const refused = await s.api("/api/messages", { method: "POST", body: JSON.stringify({ bot: "alice", text: "new work" }) });
+  assert.equal(refused.status, 409, "no live job on that thread: the pause still refuses it");
+});
+
 test("a job the daemon died while starting is failed on the next start", async () => {
   const home = tempHome({ alice: {} }, { config: { http: { port: 0 } } });
   const store = new JobStore(home);
