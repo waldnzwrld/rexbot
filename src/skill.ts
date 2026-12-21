@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -66,7 +66,9 @@ export function skill(sub: string | undefined, force: boolean): number {
       writeFileSync(join(dir, "SKILL.md"), STUB);
       console.log(`${dir}: installed`);
     } else {
-      rmSync(dir, { recursive: true, force: true });
+      // Only the stub: never delete other files a user keeps in the directory.
+      rmSync(join(dir, "SKILL.md"), { force: true });
+      if (existsSync(dir) && readdirSync(dir).length === 0) rmdirSync(dir);
       console.log(`${dir}: ${installed ? "removed" : "not installed"}`);
     }
   }

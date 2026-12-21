@@ -38,6 +38,17 @@ test("a paused or disabled bot starts no jobs, follow-ups or automations until e
   assert.ok(await hub.handle(msg("@alice two", { thread: "b" })), "an ended pause lets jobs start");
 });
 
+test("a paused bot does not wake a finished job whose window is still open", async () => {
+  const { hub, home, rex } = makeHub({ alice: {} });
+  const first = (await hub.handle(msg("@alice one", { thread: "a" })))!;
+  await rex.status(first.rex!.block, "done", "ok");
+  assert.equal(first.state, "done");
+  writeFileSync(join(home, "bots", "alice", "paused"), "");
+  assert.equal(await hub.handle(msg("@alice again", { thread: "a" })), first);
+  assert.equal(rex.sent.length, 0, "paused: nothing typed into the idle agent");
+  assert.equal(first.state, "done");
+});
+
 test("a queued job of a paused bot waits until the bot is enabled", async () => {
   const { hub, home, rex } = makeHub({ alice: { maxConcurrent: 1 } });
   const file = join(home, "bots", "alice", "paused");

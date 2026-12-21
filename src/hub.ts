@@ -143,6 +143,12 @@ export class Hub {
     // Another follow-up may have started a child job during the await; send this one there instead.
     const newer = this.store.forThread(msg.connector, msg.thread);
     if (newer && newer !== job) return this.followUp(newer, msg);
+    const bot = this.bots.get(job.bot);
+    // A finished job's agent may still sit at its prompt; a paused bot must not wake it. Running jobs keep taking input.
+    if (bot && pausedUntil(bot.dir) !== undefined && (FINISHED.has(job.state) || !(job.rex && proc?.alive))) {
+      this.log(`bot ${bot.name} is paused; no follow-up for ${job.id}`);
+      return job;
+    }
     if (job.rex && proc?.alive) {
       await this.o.rex.send(job.rex.session, job.rex.block, msg.text);
       if (job.state !== "running") this.lastBlocked.delete(job.id);
@@ -151,11 +157,6 @@ export class Hub {
       return job;
     }
     if (msg.followUpOnly) return job; // the job ended while this message waited: never start a child for it
-    const bot = this.bots.get(job.bot);
-    if (bot && pausedUntil(bot.dir) !== undefined) {
-      this.log(`bot ${bot.name} is paused; no follow-up job for ${job.id}`);
-      return job;
-    }
     const next = this.store.create({
       bot: job.bot,
       prompt: msg.text,
