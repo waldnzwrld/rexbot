@@ -22,7 +22,7 @@ Operator:
   rexbot enable BOT                                 ends a pause or a disable
   rexbot skill setup|status|remove [--force]       teach Claude Code, Codex, opencode, pi to use rexbot
   rexbot skill show                                 the guide that skill gives agents
-  rexbot send BOT TEXT [--wait]
+  rexbot send BOT TEXT [--wait] [--thread T]       --thread answers a question from an earlier send
   rexbot jobs [--all]
   rexbot job ID
   rexbot open ID [--client C]
@@ -84,17 +84,22 @@ function printJob(j: Job): void {
   for (const e of j.events) console.log(`  ${e.at.slice(11, 19)} ${e.kind.padEnd(8)} ${e.text.replaceAll("\n", "\n" + " ".repeat(20))}`);
 }
 
-async function sendAndWait(api: ReturnType<typeof admin>, bot: string, body: string, wait: boolean): Promise<number> {
-  const job = (await api("POST", "/api/messages", { bot, text: body })) as unknown as Job | null;
+async function sendAndWait(api: ReturnType<typeof admin>, bot: string, body: string, wait: boolean, thread?: string): Promise<number> {
+  const job = (await api("POST", "/api/messages", { bot, text: body, ...(thread ? { thread } : {}) })) as unknown as Job | null;
   if (!job) throw new Error("the daemon did not start a job");
   console.log(`job ${job.id} ${job.state}`);
   if (!wait) return 0;
   let seen = 0;
+  let hinted = false;
   for (;;) {
     const j = (await api("GET", `/api/jobs/${job.id}`)) as unknown as Job;
     for (const e of j.events.slice(seen)) if (["reply", "ask", "answer", "finished", "error"].includes(e.kind)) console.log(`[${e.kind}] ${e.text}`);
     seen = j.events.length;
     if (FINISHED.has(j.state)) return j.state === "done" ? 0 : 1;
+    if (j.state === "needs_you" && !hinted) {
+      hinted = true;
+      console.log(`[needs you] answer with: rexbot send ${bot} --thread ${j.source.thread} "YOUR ANSWER"`);
+    } else if (j.state !== "needs_you") hinted = false;
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
@@ -159,10 +164,10 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case "send": {
-      const { values, positionals } = parse({ wait: { type: "boolean" } });
+      const { values, positionals } = parse({ wait: { type: "boolean" }, thread: { type: "string" } });
       const [bot, ...words] = positionals;
       if (!bot) throw new UsageError("send BOT TEXT");
-      return sendAndWait(admin(home), bot, text(words, "TEXT"), values.wait === true);
+      return sendAndWait(admin(home), bot, text(words, "TEXT"), values.wait === true, values.thread);
     }
     case "jobs": {
       const { values } = parse({ all: { type: "boolean" } });

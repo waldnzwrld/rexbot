@@ -40,7 +40,7 @@ export function parseCron(expr: string): Cron {
   if (parts.length !== 5) throw new Error(`cron "${expr}" needs 5 fields`);
   const [minute, hour, dom, month, dow] = parts.map((p, i) => parseField(p, FIELDS[i]));
   if (dow.has(7)) dow.add(0);
-  return { minute, hour, dom, month, dow, domAny: parts[2] === "*", dowAny: parts[4] === "*" };
+  return { minute, hour, dom, month, dow, domAny: parts[2].startsWith("*"), dowAny: parts[4].startsWith("*") };
 }
 
 export function cronMatches(c: Cron, d: Date): boolean {
