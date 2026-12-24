@@ -1,9 +1,24 @@
 {
-  "name": "rex-bot",
+  "name": "@waldnzwrld/rex-bot",
   "version": "0.2.1",
   "description": "Bots for Rex: reach your coding agents from Slack, GitHub, Linear, webhooks and schedules",
-  "type": "module",
+  "keywords": [
+    "rex",
+    "agent",
+    "bot"
+  ],
+  "homepage": "https://github.com/waldnzwrld/rexbot#readme",
+  "bugs": {
+    "url": "https://github.com/waldnzwrld/rexbot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/waldnzwrld/rexbot.git"
+  },
   "license": "MIT",
+  "author": "Walden Bodtker",
+  "type": "module",
+  "main": "index.js",
   "bin": {
     "rexbot": "bin/rexbot"
   },
@@ -11,9 +26,8 @@
     "bin",
     "dist"
   ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/waldnzwrld/rexbot.git"
+  "directories": {
+    "test": "test"
   },
   "engines": {
     "node": ">=24"
