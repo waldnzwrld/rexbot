@@ -167,8 +167,15 @@ test("send --thread answers a question from an earlier send, and --wait shows th
   const answered = await s.cli(["send", "alice", "yes", "--thread", job.source.thread]);
   assert.equal(answered.code, 0);
   assert.deepEqual(await asking, { code: 0, out: "yes\n", err: "" }, "the ask resolves to the --thread answer");
+  assert.equal(job.state, "running", "the --thread answer resumed the job");
 
-  await s.d.hub.done(job, "shipped", false);
+  // An unknown thread is rejected, not silently turned into a brand-new job.
+  const bogus = await s.cli(["send", "alice", "late", "--thread", "cli:nope:0"]);
+  assert.equal(bogus.code, 1);
+  assert.match(bogus.err, /no job in thread/);
+  assert.equal(s.rex.windows.length, 1, "the rejected --thread spawned no job");
+
+  assert.equal((await s.cli(["done", "shipped"], env)).code, 0);
   const waited = await waiting;
   assert.equal(waited.code, 0);
   assert.match(waited.out, /\[needs you\] answer with: rexbot send alice --thread /);
