@@ -13,7 +13,7 @@ schedule, and it works in a Rex window you can open and take over at any time. M
 ## Quick start
 
 ```sh
-npm link                       # puts `rexbot` on your PATH
+npm link                       # puts `rexbot` on your PATH (needs a user-writable npm prefix; otherwise: ln -s "$PWD/bin/rexbot" ~/.local/bin/rexbot)
 rexbot init                    # ~/.rexbot: config.json, admin.token, bots/
 rexbot bot new fixer --repo ~/src/acme --purpose "You fix failing tests in acme."
 rexbot serve &                 # daemon on 127.0.0.1:7717
