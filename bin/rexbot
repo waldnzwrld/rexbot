@@ -1,3 +1,7 @@
 #!/usr/bin/env node
-import { run } from "../src/cli.ts";
+import { existsSync } from "node:fs";
+
+// A checkout runs src directly; an installed copy (files: bin, dist) has no src.
+const src = new URL("../src/cli.ts", import.meta.url);
+const { run } = await import(existsSync(src) ? src : new URL("../dist/cli.js", import.meta.url));
 await run(process.argv.slice(2));
