@@ -13,7 +13,7 @@ schedule, and it works in a Rex window you can open and take over at any time. M
 ## Quick start
 
 ```sh
-npm link                       # puts `rexbot` on your PATH (needs a user-writable npm prefix; otherwise: ln -s "$PWD/bin/rexbot" ~/.local/bin/rexbot)
+npm install -g @waldnzwrld/rex-bot   # puts `rexbot` on your PATH (or `npm link` from a checkout)
 rexbot init                    # ~/.rexbot: config.json, admin.token, bots/
 rexbot bot new fixer --repo ~/src/acme --purpose "You fix failing tests in acme."
 rexbot serve &                 # daemon on 127.0.0.1:7717
@@ -21,6 +21,8 @@ rexbot send fixer "make the date parser tests pass" --wait
 rexbot jobs                    # running jobs
 rexbot open <job>              # show its window in Rex; type into it to steer
 ```
+
+Both `npm install -g` and `npm link` need a user-writable npm prefix; otherwise symlink `rexbot` yourself: `ln -s "$PWD/bin/rexbot" ~/.local/bin/rexbot`.
 
 Inside a job, the agent reports back with:
 

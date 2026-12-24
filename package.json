@@ -1,6 +1,6 @@
 {
   "name": "@waldnzwrld/rex-bot",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Bots for Rex: reach your coding agents from Slack, GitHub, Linear, webhooks and schedules",
   "keywords": [
     "rex",

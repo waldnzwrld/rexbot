@@ -148,6 +148,40 @@ test("operator CLI: send --wait, jobs, job, cancel, open; admin auth enforced", 
   assert.equal((await s.cli(["send", "nobody", "x"])).code, 1);
 });
 
+test("send --thread answers a question from an earlier send, and --wait shows the [needs you] hint", async (t) => {
+  const s = await daemon();
+  t.after(() => s.close());
+
+  const waiting = s.cli(["send", "alice", "deploy", "--wait"]);
+  for (let i = 0; i < 100 && s.rex.windows.length < 1; i++) await new Promise((r) => setTimeout(r, 20)); // the CLI is a separate process
+  const job = s.d.hub.store.forBlock(s.rex.windows[0].block)!;
+  const env = { REXBOT_JOB: job.id };
+
+  // The agent asks; a CLI-sourced job has no reply channel, so the only answer path is `send --thread`.
+  const asking = s.cli(["ask", "Deploy to prod?", "--option", "yes", "--option", "no"], env);
+  for (let i = 0; i < 100 && job.state !== "needs_you"; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(job.state, "needs_you", "hub.ask puts the job in needs_you, so the hint fires");
+  // The `send --wait` CLI is a separate process polling on the real clock every 1s; its timer can't be faked from here, so hold needs_you past one poll (>1s) to deterministically catch the hint.
+  await new Promise((r) => setTimeout(r, 1200));
+
+  const answered = await s.cli(["send", "alice", "yes", "--thread", job.source.thread]);
+  assert.equal(answered.code, 0);
+  assert.deepEqual(await asking, { code: 0, out: "yes\n", err: "" }, "the ask resolves to the --thread answer");
+  assert.equal(job.state, "running", "the --thread answer resumed the job");
+
+  // An unknown thread is rejected, not silently turned into a brand-new job.
+  const bogus = await s.cli(["send", "alice", "late", "--thread", "cli:nope:0"]);
+  assert.equal(bogus.code, 1);
+  assert.match(bogus.err, /no job in thread/);
+  assert.equal(s.rex.windows.length, 1, "the rejected --thread spawned no job");
+
+  assert.equal((await s.cli(["done", "shipped"], env)).code, 0);
+  const waited = await waiting;
+  assert.equal(waited.code, 0);
+  assert.match(waited.out, /\[needs you\] answer with: rexbot send alice --thread /);
+  assert.match(waited.out, /\[finished\] done: shipped/);
+});
+
 test("a paused bot still steers a live job through POST /api/messages, and refuses anything else", async (t) => {
   const s = await daemon();
   t.after(() => s.close());

@@ -110,6 +110,7 @@ export function createApi(hub: Hub, adminToken: string, hooks: Map<string, HttpH
       if (typeof b.bot !== "string" || typeof b.text !== "string" || !b.text) return { status: 400, body: { error: "bot and text required" } };
       if (!hub.bots.has(b.bot)) return { status: 404, body: { error: `no bot "${b.bot}"` } };
       const live = typeof b.thread === "string" ? hub.store.forThread("cli", b.thread) : undefined;
+      if (typeof b.thread === "string" && !live) return { status: 404, body: { error: `no job in thread "${b.thread}"; drop --thread to start a new job` } };
       if (!(live && ACTIVE.has(live.state)) && pausedUntil(hub.bots.get(b.bot)!.dir) !== undefined) return { status: 409, body: { error: `bot ${b.bot} is paused or disabled; \`rexbot enable ${b.bot}\` turns it back on` } };
       const created = await hub.handle({
         connector: "cli",
