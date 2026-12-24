@@ -439,7 +439,7 @@ export class Hub {
 
   /**
    * For jobs finished over their bot's `cleanupDays` ago: close the window (an interactive agent idles at its prompt
-   * until then), and remove the worktree once all its jobs qualify. The branch is kept, so a follow-up can restore it.
+   * until then), remove the worktree once all its jobs qualify, then delete the record. The branch is kept in the repo.
    */
   async cleanWorktrees(now = Date.now()): Promise<void> {
     // From the latest `finished` or `status` event, not updatedAt: a person taking over the window moves it, and closing the window below re-saves the job.
@@ -475,6 +475,18 @@ export class Hub {
       this.removing.set(dir, removal);
       await removal;
       this.removing.delete(dir);
+    }
+    // Past cleanupDays a finished job is only history. Two things still need a record: a worktree whose removal failed
+    // (the next sweep retries, and a person can see why), and the scheduler's memory that a slot already ran.
+    for (const j of this.store.list()) {
+      if (!expired(j) || j.rex || (j.branch && j.workdir && existsSync(j.workdir))) continue;
+      if (this.store.list().some((k) => k.parent === j.id)) continue; // a child still reads its history
+      if (now - Date.parse(j.events.findLast((e) => e.kind === "finished")?.at ?? j.updatedAt) < CATCH_UP_MS) continue;
+      try {
+        this.store.remove(j.id);
+      } catch (e) {
+        this.log(`prune ${j.id}:`, (e as Error).message); // the record survives; the next sweep retries
+      }
     }
   }
 
