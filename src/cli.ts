@@ -188,7 +188,7 @@ export async function main(argv: string[]): Promise<number> {
       }
       const j = (await api("GET", `/api/jobs/${id}`)) as unknown as Job;
       if (cmd === "job") printJob(j);
-      else if (!j.rex) throw new Error(`job ${id} has no Rex window yet`);
+      else if (!j.rex) throw new Error(`job ${id} has no open Rex window`);
       else await new RexCli().select(j.rex.session, j.rex.window, values.client);
       return 0;
     }
