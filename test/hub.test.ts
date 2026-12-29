@@ -438,7 +438,8 @@ test("reconcile keeps watching a finished job's open window and stops once it cl
   const job = (await hub.handle(msg("@alice go")))!;
   await hub.reconcile();
   assert.equal(rex.listeners.size, 1);
-  await rex.exit(job.rex!.block, 0);
+  // The agent reported done but its program is still alive at its prompt.
+  await rex.status(job.rex!.block, "done", "ok");
   // A restarted daemon has no streams yet.
   rex.listeners.clear();
   hub.streams.clear();
@@ -453,12 +454,47 @@ test("reconcile keeps watching a finished job's open window and stops once it cl
 test("reconcile stops watching a finished job whose window vanished while the daemon was down", async () => {
   const { hub, rex } = makeHub();
   const job = (await hub.handle(msg("@alice go")))!;
-  await rex.exit(job.rex!.block, 0);
+  await rex.status(job.rex!.block, "done", "ok");
   rex.procs.delete(job.rex!.block);
   await hub.reconcile();
   assert.equal(job.rex, undefined);
   assert.equal(job.state, "done");
   assert.equal(rex.listeners.size, 0);
+});
+
+test("a program that exits has its window closed, never left as a dead --keep-open shell", async () => {
+  const { hub, rex } = makeHub();
+  const ok = (await hub.handle(msg("@alice one", { thread: "a" })))!;
+  await rex.exit(ok.rex!.block, 0);
+  assert.equal(ok.state, "done");
+  assert.deepEqual(rex.closed, ["w1"]);
+  assert.equal(ok.rex, undefined);
+  const bad = (await hub.handle(msg("@alice two", { thread: "b" })))!;
+  await rex.exit(bad.rex!.block, 2);
+  assert.equal(bad.state, "failed");
+  assert.deepEqual(rex.closed, ["w1", "w2"]);
+});
+
+test("a failed close of an exited program's window is retried by reconcile, which also closes one whose exit event was missed", async () => {
+  const { hub, rex } = makeHub();
+  const close = rex.closeWindow;
+  rex.closeWindow = async () => {
+    throw new Error("rex: connection refused");
+  };
+  const job = (await hub.handle(msg("@alice go")))!;
+  await rex.exit(job.rex!.block, 0);
+  assert.ok(job.rex, "still recorded, so the next sweep retries");
+  rex.closeWindow = close;
+  await hub.reconcile();
+  assert.equal(job.rex, undefined);
+  assert.deepEqual(rex.closed, ["w1"]);
+
+  const missed = (await hub.handle(msg("@alice again", { thread: "m" })))!;
+  rex.procs.set(missed.rex!.block, { alive: false, exitCode: 0 });
+  await hub.reconcile();
+  assert.equal(missed.state, "done");
+  assert.equal(missed.rex, undefined);
+  assert.deepEqual(rex.closed, ["w1", "w2"]);
 });
 
 test("a person working in a finished job's window keeps it open past cleanupDays", async () => {

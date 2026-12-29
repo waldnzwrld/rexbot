@@ -161,9 +161,9 @@ still alive (an interactive agent) returns to `running` on a follow-up.
 | OSC 7501 root record `done` / `error` | `done` / `failed`, post its message |
 | `rexbot ask` | `needs_you`, post the question; the command blocks until a thread reply answers it |
 | `rexbot done [--failed]` | `done` / `failed`, post the summary |
-| Program exits | `done` if exit 0 else `failed` |
+| Program exits | `done` if exit 0 else `failed`; the window is closed (it is `--keep-open`, so it would otherwise stay as a dead shell) |
 | Window closed by a person | `canceled` (a finished job just forgets its window) |
-| Missed event (stream gap, daemon restart) | Every 30 s, active jobs whose program exited or whose window vanished are settled |
+| Missed event (stream gap, daemon restart) | Every 30 s, active jobs whose program exited or whose window vanished are settled, and any exited program's window is closed |
 
 When a job finishes and the agent never replied, the tail of the terminal is posted.
 

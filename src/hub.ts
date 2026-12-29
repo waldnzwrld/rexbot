@@ -281,6 +281,7 @@ export class Hub {
       const code = typeof e.payload.exit_code === "number" ? e.payload.exit_code : null;
       job.exitCode = code;
       await this.finish(job, code === 0 ? "done" : "failed");
+      await this.closeWindow(job);
     } else if (e.name === "closed") {
       if (!FINISHED.has(job.state)) await this.finish(job, "canceled", "The job's Rex window was closed.");
       // Nothing is left to watch or clean up; reconcile stops the stream once no job holds a window in its session.
@@ -331,6 +332,23 @@ export class Hub {
     const c = this.o.connectors.get(connector);
     if (!c) throw new Error(`no connector "${connector}"`);
     await c.post(address, text);
+  }
+
+  /**
+   * Close the job's window and drop `rex`, which records the close across restarts. False when Rex could not close it
+   * (the next sweep retries); a window that is already gone counts as closed.
+   */
+  async closeWindow(job: Job): Promise<boolean> {
+    if (!job.rex) return true;
+    const closed = await this.o.rex.closeWindow(job.rex.session, job.rex.window).then(
+      () => true,
+      (e: Error) => /not found/.test(e.message) || (this.log(`close ${job.id}:`, e.message), false),
+    );
+    if (closed) {
+      job.rex = undefined;
+      this.store.save(job);
+    }
+    return closed;
   }
 
   async cancel(job: Job): Promise<void> {
@@ -415,9 +433,13 @@ export class Hub {
         if (ACTIVE.has(job.state)) await this.finish(job, "canceled", "The job's Rex window is gone.");
         job.rex = undefined;
         this.store.save(job);
-      } else if (!p.alive && ACTIVE.has(job.state)) {
-        job.exitCode = p.exitCode;
-        await this.finish(job, p.exitCode === 0 ? "done" : "failed");
+      } else if (!p.alive) {
+        if (ACTIVE.has(job.state)) {
+          job.exitCode = p.exitCode;
+          await this.finish(job, p.exitCode === 0 ? "done" : "failed");
+        }
+        // A missed exit event leaves the --keep-open window behind as a dead shell.
+        await this.closeWindow(job);
       }
     }
     await this.pump();
@@ -445,18 +467,8 @@ export class Hub {
     // From the latest `finished` or `status` event, not updatedAt: a person taking over the window moves it, and closing the window below re-saves the job.
     const expired = (j: Job) =>
       FINISHED.has(j.state) && now - Date.parse(j.events.findLast((e) => e.kind === "finished" || e.kind === "status")?.at ?? j.updatedAt) >= (this.bots.get(j.bot)?.cleanupDays ?? 7) * DAY_MS;
-    for (const j of this.store.list()) {
-      if (!j.rex || !expired(j)) continue;
-      // Dropping `rex` records the close across restarts; a follow-up then starts a child job. Rex down: retry next sweep.
-      const closed = await this.o.rex.closeWindow(j.rex.session, j.rex.window).then(
-        () => true,
-        (e: Error) => /not found/.test(e.message) || void this.log(`close ${j.id}:`, e.message),
-      );
-      if (closed) {
-        j.rex = undefined;
-        this.store.save(j);
-      }
-    }
+    // A follow-up to a closed job starts a child job.
+    for (const j of this.store.list()) if (j.rex && expired(j)) await this.closeWindow(j);
     const byDir = new Map<string, Job[]>();
     for (const j of this.store.jobs.values()) {
       if (j.workdir && j.branch) byDir.set(j.workdir, [...(byDir.get(j.workdir) ?? []), j]);
